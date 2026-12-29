@@ -69,3 +69,10 @@ test('the live supplement returns a last-good snapshot before a blocked lookup c
   const other = sportsRoute('/catalog/tv/live_now/genre=tennis.json')
   assert.equal(await liveSupplement(env,other,ctx,async()=>null,10),null)
 })
+
+test('only explicit season-and-episode markers exclude uncertain native live cards', () => {
+  const names = ['Maine Cabin Masters S13, E10', "Harlan Coben's Final Twist S2, E12 • Finale",
+    'Saturday Night Live (SNL USA)', 'Live PD: Greatest Shifts S3, E16', 'WWE RAW #1753', 'Unknown Cup']
+  const items = names.map((name,i)=>({id:'nuvio_sport_'+i,name:'LIVE: '+name}))
+  assert.deepEqual(completeLive([],items,()=>null,x=>x),[items[2],items[4],items[5]])
+})

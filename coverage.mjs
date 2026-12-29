@@ -16,7 +16,11 @@ export async function readSports(env, path, fetcher = fetch) {
   const data = await response.json()
   // AIOStreams reports a failed lookup as a stream row linking to its site.
   // Shown, it looks like a choice; saved, it hides streams that came back.
-  if (Array.isArray(data.streams)) data.streams = data.streams.filter(s=>!/^\s*\[❌\]/u.test(s?.name))
+  if (Array.isArray(data.streams)) data.streams = data.streams.filter(s=>{
+    if (!/^\s*\[❌\]/u.test(s?.name)) return true
+    env.onNativeStreamError?.()
+    return false
+  })
   if (env.directManifest && Array.isArray(data.streams)) data.streams = nativeStreams(data.streams)
   return data
 }
@@ -114,6 +118,7 @@ export function completeLive(cards, items, parseId, makeCard) {
   for (const item of items) {
     if (!native.test(item?.id) || known.has(item.id) || item.id.includes('_ch_') ||
         (Array.isArray(item.genres) && item.genres.some(g=>/^networks$/i.test(g))) || typeof item.name !== 'string' ||
+        /\bS(?:eason\s*)?\d{1,3}[\s,·•-]*E(?:p(?:isode)?\.?\s*)?\d{1,4}\b/i.test(item.name) ||
         !(/^(?:🔴\s*)?live\s*:/i.test(item.name) || /\blive\b/i.test(item.releaseInfo)) || item.externalUrl) continue
     known.add(item.id)
     output.push(makeCard(item))

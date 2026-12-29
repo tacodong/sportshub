@@ -1,5 +1,5 @@
 import { nativeStreams } from '../direct.mjs';
-import { arr, isPromo } from './event-matching.js';
+import { isPromo } from './event-matching.js';
 import { PROVIDER_LABELS, AIO_PROVIDERS, fetchJson, appendPath } from './providers.js';
 import { rankStreams, eligibleHeight, advertisedQuality, streamIdentity } from './stream-quality.js';
 import { classifyLanguage, streamLanguageAllowed } from './stream-language.js';
@@ -43,8 +43,11 @@ async function sourceStreams(src, env, timeout, diagnostic) {
     const deadline = env.SPORTHUB_PROFILE === "multi" && src.provider === "PP" && timeout === 12000 ? 16000 : timeout;
     const data = await fetchJson(streamUrl(base, provider.type, src.id), deadline, undefined, env.FETCH_AIOSTREAMS);
     if (!env.SPORTHUB_HOSTED && timeout >= 12000) providerHealth.delete(src.provider);
+    if (!Array.isArray(data?.streams)) throw new Error('Invalid stream response');
+    if (diagnostic && data.streams.some(row => /^\s*\[❌\]/u.test(row?.name))) diagnostic.error = 'provider error row';
+    const rows = data.streams.filter(row => !/^\s*\[❌\]/u.test(row?.name));
     const raw = env.directSource && src.provider === 'NUVIO'
-      ? nativeStreams(arr(data.streams)) : arr(data.streams);
+      ? nativeStreams(rows) : rows;
     const { playable, externalMedia } = playableRows(raw);
     if (diagnostic) {
       const usable = playable.filter(stream => streamLanguageAllowed(classifyLanguage(stream), env.SPORTHUB_STREAM_LANGUAGES));

@@ -22,7 +22,9 @@ The Worker augments live listings with unmatched native fixtures, preserves
 replay and network routes, bounds the live supplement wait to 1.5 seconds
 with a last-good snapshot, ranks distinct playback requests and enriches
 quality in the background. Rendered artwork is shared only after the install
-key is checked; the rendered cache does not store the key. Deployment-specific names, secrets, time zone and
+key is checked; the rendered cache does not store the key. Explicit season
+and episode labels are excluded from the supplement, and conclusive empty
+lookups briefly hide the matching live card. Deployment-specific names, secrets, time zone and
 rollout policy belong to the operator. Test both keyed and unkeyed requests,
 catalog continuity and real playback before rollout.
 

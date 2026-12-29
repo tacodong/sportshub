@@ -51,3 +51,43 @@ test('the pilot checks the install key before sharing rendered PNG artwork', asy
   assert.deepEqual(await cached.bytes(),await rendered.bytes())
   assert.equal((await fetchPng('wrong')).status,404)
 })
+
+test('Live Now removes supplemented cards only after a conclusive empty play lookup', async t => {
+  const names = ['WWE RAW #1753','WWE NXT #870','Saturday Night Live (SNL USA)','Maine Cabin Masters S13, E10',
+    ...Array.from({length:18},(_,i)=>`Unknown Cup ${i}`)]
+  const items = names.map((name,i)=>({id:'nuvio_sport_fixture_'+i,name:'LIVE: '+name}))
+  const options = {host:'127.0.0.1',cf:false,modules:await pilotBundle(),
+    bindings:{INSTALL_KEY:'fixture-key',AIOSTREAMS_MANIFEST_URL:'https://aio.invalid/manifest.json',
+      SPORTS_MANIFEST_URL:'https://native.invalid/manifest.json',SPORTHUB_POSTED_SCHEDULES:'false'},
+    outboundService:request=>{
+      const {hostname,pathname} = new URL(request.url)
+      if (hostname === 'aio.invalid') return Response.json({catalogs:[]})
+      if (hostname !== 'native.invalid') return Response.json({events:[]})
+      if (pathname === '/manifest.json') return Response.json({catalogs:['live','networks','replays']
+        .map(id=>({type:'tv',id:'nuvio_sports_'+id}))})
+      if (pathname.startsWith('/catalog/')) return Response.json({metas:items})
+      if (pathname.endsWith('_1.json')) return new Response(null,{status:503})
+      return Response.json({streams:[]})
+    }}
+  const mf = new Miniflare(convertV4MiniflareOptions ? convertV4MiniflareOptions(options) : options)
+  t.after(()=>mf.dispose())
+  const get = async path => {
+    const res = await mf.dispatchFetch('http://worker.test/fixture-key/'+path+'.json')
+    assert.equal(res.status,200,await res.clone().text())
+    return res.json()
+  }
+  const {metas} = await get('catalog/tv/live_now')
+  const matching = (cards, text) => cards.find(card=>card.name.includes(text))
+  assert.ok(matching(metas,'Saturday Night Live'))
+  assert.ok(!matching(metas,'Maine Cabin Masters'))
+  for (const text of ['WWE RAW','WWE NXT','Unknown Cup 17']) {
+    const card = matching(metas,text)
+    assert.ok(card,text)
+    assert.deepEqual((await get('stream/tv/'+card.id)).streams,[])
+  }
+  const next = (await get('catalog/tv/live_now')).metas
+  assert.ok(!matching(next,'WWE RAW'))
+  assert.ok(!matching(next,'Unknown Cup 17'))
+  assert.ok(matching(next,'WWE NXT'))
+  assert.ok(matching(next,'Saturday Night Live'))
+})

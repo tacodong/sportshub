@@ -5,31 +5,45 @@ export function pilotPath(path) {
     ? normalized : null
 }
 
-// Only hide a card after every ranked option failed a conclusive check.
+// Only hide a card after a conclusive lookup.
 // A changed provider list gives the game a new ID and an immediate retry.
-async function key(origin, id) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id))
+async function key(origin, scope, id) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([scope,id])))
   return origin + '/.unavailable/' + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2,'0')).join('')
 }
 
-export async function markUnavailable(path, {origin, cache}) {
+export function conclusivelyUnavailable(status, ranked, fallbackFailed) {
+  return !fallbackFailed && status && !status.upstream &&
+    (ranked || ['empty_provider','empty_dead'].includes(status.reason)) || false
+}
+
+const recent = new Map()
+const duration = 30000
+const localKey = (origin,scope,id) => JSON.stringify([origin,scope,id])
+
+export async function markUnavailable(path, {origin, scope, cache}) {
   const id = path.match(/^\/stream\/(?:tv|series)\/(sh_[\w-]+)\.json$/)?.[1]
   if (!cache || !id) return
-  await cache.put(await key(origin, id), new Response('unavailable', {
+  const marker = localKey(origin,scope,id)
+  recent.delete(marker)
+  if (recent.size >= 256) recent.delete(recent.keys().next().value)
+  recent.set(marker,Date.now()+duration)
+  await cache.put(await key(origin, scope, id), new Response('unavailable', {
     headers: {'cache-control':'public, max-age=30'}
   }))
 }
 
-export async function visibleCards(cards, {origin, cache}) {
+export async function visibleCards(cards, {origin, scope, cache}) {
   if (!cache) return cards
   // Bound cache calls on busy slates and preserve upstream order and paging.
-  const hidden = new Set()
-  const queue = cards.slice(0, 16)
+  const now = Date.now()
+  const hidden = new Set(cards.filter(card=>(recent.get(localKey(origin,scope,card.id)) || 0)>now).map(card=>card.id))
+  const queue = cards.filter(card=>!hidden.has(card.id)).slice(0,16)
   async function check() {
     while (queue.length) {
       const card = queue.shift()
       try {
-        if (card.id && await cache.match(await key(origin, card.id))) hidden.add(card.id)
+        if (card.id && await cache.match(await key(origin, scope, card.id))) hidden.add(card.id)
       } catch { /* A cache miss or outage is inconclusive. */ }
     }
   }
