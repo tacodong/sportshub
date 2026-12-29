@@ -51,7 +51,7 @@ function channelFields(text) {
     if (tag) part = part.slice(0,tag.index)
     const flag = part.match(/\p{Regional_Indicator}{2}/u)?.[0]
     region ||= [tag?.[1],flag].filter(Boolean).join(' ')
-    part = part.replace(/📺|\p{Regional_Indicator}{2}|\b(?:SD|HD|FHD|UHD)\b/giu,'').replace(/\s+/g,' ').trim()
+    part = part.replace(/📺|\p{Regional_Indicator}{2}|\[\d+\s*fps\]|\b(?:SD|HD|FHD|UHD)\b/giu,'').replace(/\s+/g,' ').trim()
     if (tag && part.endsWith(' '+tag[1])) part = part.slice(0,-3)
     const match = part.match(feedLabel)
     if (match) {
@@ -92,7 +92,9 @@ function displayFields(stream) {
     if (native) description = [...new Set([stream.name,stream.title,description].filter(Boolean))].join('\n')
   } else if (source) {
     for (const line of lines.slice(0,-1)) {
-      if (qualityLine.test(line) || line.startsWith("Display ") || /^\d+p · Live$|fps|Mbps|⚡ Verified/i.test(line)) continue
+      if (qualityLine.test(line) || line.startsWith("Display ") || /^\d+p · Live$|^~?\d[\d.]*\s*(?:fps|Mbps)\b|^⚡ Verified/i.test(line)) continue
+      // Nebula names the feed after its own name. Its other lines are quality and greetings.
+      if (source === 'Nebula Sports' && !/Nebula Sports(?: \w+)? · /i.test(line)) continue
       const text = line.replace(/^[^\p{L}\p{N}]*Nebula Sports(?: \w+)? · |^Live\s*\|\s*| · PenguTV$|^PlayFyProvider\s*·\s*/giu,'').trim()
       const next = channelFields(text)
       if (next.channel) { fields = {...fields,...next,feed:next.feed || fields.feed}; break }
@@ -108,7 +110,7 @@ function displayFields(stream) {
     .map(x=>x.endsWith(' Mbps sample') ? '~'+x.slice(0,-7) : x.replace(/ Mbps reported$/,' Mbps').replace(/^⚡ Verified$/,'Playlist OK'))
   if (!service) return {name:'🌐 '+(details.join(' · ').replaceAll('⚡','').trim() || 'Stream'),title:stream.title || '',description}
   const quality = details.find(x=>/^(?:Up to )?\d{3,4}p$|^(?:UHD|FHD|HD|SD)$/i.test(x)) ||
-    description?.match(/Quality:\s*((?:UHD|FHD|HD|SD)\b|\d{3,4}p\b)/i)?.[1]
+    description?.match(/Quality:\s*((?:UHD|FHD|HD|SD)\b|\d{3,4}p\b)|^(UHD|FHD|HD|SD)$/im)?.slice(1).find(Boolean)
   const languageLabel = classifyLanguage(native ? {...stream,description} : {name:stream.name}).languageLabel
   const language = languageLabel === 'Language unverified' ? '' : languageLabel
   const technical = details.filter(x=>/fps|Mbps|Playlist OK/i.test(x))

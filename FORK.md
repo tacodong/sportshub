@@ -35,7 +35,7 @@ Full details remain in the description, including for native retries.
 
 Finding a game's streams takes about six seconds. `streams.mjs` keeps each
 non-empty stream list in the edge cache for five minutes. For 30 seconds it is
-served as it is, or for two seconds if the lookup is incomplete. Late
+served as it is, or for ten seconds if the lookup is incomplete. Late
 conclusive playlist failures are removed from the saved generation;
 inconclusive checks leave the stream as a backup. After the fresh window it is served at once while a new lookup replaces
 it. Empty or failed lookups are never kept and never replace a good list. The

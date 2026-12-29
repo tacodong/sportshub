@@ -98,7 +98,7 @@ test('late conclusive failures are removed from a saved partial list without dis
   h.answer = () => ({streams:[]})
   const {body} = await h.get()
   assert.deepEqual(body.streams,[{url:link+'2'}])
-  h.at += 2500
+  h.at += 10500
   assert.deepEqual((await h.get()).body.streams,body.streams)
   await h.settle()
   assert.equal(h.calls,2)

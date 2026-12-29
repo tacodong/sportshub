@@ -3,7 +3,8 @@ import { playbackKey } from './shortlist.mjs'
 // Serve a saved answer immediately and refresh it behind the response.
 export const FRESH = 30_000
 export const KEEP = 300_000
-const PARTIAL = 2000
+// Long enough that reopening a game doesn't push providers into rate limits.
+const PARTIAL = 10_000
 
 async function hash(value) {
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))

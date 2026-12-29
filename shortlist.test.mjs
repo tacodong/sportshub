@@ -186,3 +186,17 @@ test('within-source ranking keeps the richer channel without using another slot'
   assert.equal(rows.length,1)
   assert.match(label(formatStreams(JSON.parse(JSON.stringify(rows)))[0]),/CNCVerse · ESPN/)
 })
+
+test('Nebula greetings are not channels and a frame rate does not hide the real one', () => {
+  const row = description => ({url:'https://x.test/'+description.length,name:'Quality unknown · 50 fps · Language unverified',
+    description:description+'\nAddon: Nebula Sports'})
+  const [server,tapmad,espn] = formatStreams([
+    row('🎆 Nebula Sports HD · SERVER 1\n720p\n✨ Happy New Year! ✨'),
+    row('🎆 Nebula Sports · TAPMAD - AQ [50 FPS]'),
+    row('🎆 Nebula Sports HD · ESPN+\nHD')])
+  assert.equal(server.name,'🌐 Nebula Sports · Channel not listed')
+  assert.match(server.title,/^Server 1/)
+  assert.equal(tapmad.name,'🌐 Nebula Sports · TAPMAD - AQ')
+  assert.equal(espn.name,'🌐 Nebula Sports · ESPN+')
+  assert.match(espn.title,/^HD/)
+})

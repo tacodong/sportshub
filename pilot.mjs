@@ -28,7 +28,8 @@ const pilot = {
       // Preserve native replay episodes, media headers, browser links and network paging.
       try {
         const page = await sportsPage(env,route)
-        if (Array.isArray(page?.streams)) page.streams = formatStreams(page.streams)
+        // Replays are listed as series and name parts, not channels.
+        if (Array.isArray(page?.streams) && !route.path?.startsWith('stream/series/')) page.streams = formatStreams(page.streams)
         return page ? Response.json(page,{headers}) : new Response(null,{status:404})
       } catch { return new Response(null,{status:502,headers}) }
     }

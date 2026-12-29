@@ -31,21 +31,28 @@ test('a slow usable known source does not wait for rediscovery', async t => {
   }
 });
 
-test('the fork keeps slower known alternatives when early return is off', async () => {
+test('a source found by rediscovery does not wait for a stalled known source', async t => {
   let release;
-  const slower = new Promise(resolve => { release = resolve; });
-  const env = { SPORTHUB_CATALOG_FIRST: 'true', SPORTHUB_EARLY_RETURN: 'false',
-    AIOSTREAMS_MANIFEST_URL: 'https://aio.test/manifest.json',
-    FETCH_AIOSTREAMS: async input => {
-      const path = new URL(input).pathname;
-      assert.ok(path.includes('/stream/'));
-      if (path.endsWith('/slow.json')) await slower;
-      return Response.json({ streams: [{ name: 'English', url: 'https://video.test' + path + '.mp4' }] });
-    } };
-  const id = makeId({ sport: 'basketball', sourceIds: ['fast', 'slow'].map(id => ({ provider: 'NUVIO', id, viaAio: true })) });
-  const result = worker.fetch(new Request(`https://home.test/stream/tv/${id}.json`), env, {waitUntil() {}});
-  release();
-  const { streams } = await (await result).json();
-  assert.equal(streams.length, 2);
-  assert.ok(streams.some(stream => stream.url.includes('/slow.json')));
+  const stalled = new Promise(resolve => { release = resolve; });
+  const pending = [];
+  t.mock.method(globalThis, 'fetch', async input => {
+    const { pathname } = new URL(input);
+    if (pathname.endsWith('/manifest.json')) return Response.json({ catalogs: [{ type: 'tv', id: 'pp-live-now' }] });
+    if (pathname.includes('/catalog/')) return Response.json({ metas: [{ name: 'LIVE: UFC 400: Smith vs Jones', id: 'pp-live:new' }] });
+    return pathname.includes('stalled') ? stalled
+      : Response.json({ streams: [{ name: 'English', url: 'https://video.test/new.mp4' }] });
+  });
+  const id = makeId({ name: 'UFC 400: Smith vs Jones', sport: 'mma', teamA: 'UFC 400: Smith', teamB: 'Jones',
+    sourceIds: [{ provider: 'NUVIO', id: 'stalled', viaAio: true }] });
+  const stop = setTimeout(() => release(Response.json({ streams: [] })), 8000);
+  const started = performance.now();
+  const { streams } = await (await worker.fetch(new Request(`https://home.test/stream/tv/${id}.json`), {
+    AIOSTREAMS_MANIFEST_URL: 'https://aio.test/manifest.json', SPORTHUB_CATALOG_FIRST: 'true',
+    SPORTHUB_FAST_RESPONSES: 'true', SPORTHUB_EARLY_RETURN: 'true'
+  }, { waitUntil: promise => pending.push(promise) })).json();
+  assert.deepEqual(streams.map(s => s.url), ['https://video.test/new.mp4']);
+  assert.ok(performance.now() - started < 6000);
+  clearTimeout(stop);
+  release(Response.json({ streams: [] }));
+  await Promise.all(pending);
 });
