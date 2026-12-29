@@ -14,6 +14,9 @@ export async function readSports(env, path, fetcher = fetch) {
   const response = await fetcher(url.href, {redirect:'manual', headers:{accept:'application/json'}, signal:AbortSignal.timeout(15000)})
   if (!response.ok) throw Error('Sports source unavailable')
   const data = await response.json()
+  // AIOStreams reports a failed lookup as a stream row linking to its site.
+  // Shown, it looks like a choice; saved, it hides streams that came back.
+  if (Array.isArray(data.streams)) data.streams = data.streams.filter(s=>!/^\s*\[❌\]/u.test(s?.name))
   if (env.directManifest && Array.isArray(data.streams)) data.streams = nativeStreams(data.streams)
   return data
 }

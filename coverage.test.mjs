@@ -44,3 +44,12 @@ test('carry browser playback through with its metadata and exclude promotions', 
   const link = {externalUrl:'https://example.org/watch',behaviorHints:{notWebReady:true}}
   assert.deepEqual(browserLinks([link,{...link,name:'Support Us'},{externalUrl:'javascript:void(0)'}]),[link])
 })
+
+test('an error reported as a stream row is not a stream', async () => {
+  const error = {name:'[❌] AIOStreams',description:'Rate Limit Exceeded',externalUrl:'https://example.org/help'}
+  const good = {name:'🌐',url:'https://example.org/live.m3u8'}
+  const route = sportsRoute('/stream/tv/nuvio_sport_game.json')
+  const read = streams => sportsPage(env,route,async()=>Response.json({streams}))
+  assert.deepEqual((await read([error])).streams,[])
+  assert.deepEqual((await read([error,good])).streams,[good])
+})
