@@ -1,3 +1,4 @@
+import { nativeStreams } from '../direct.mjs';
 import { arr, isPromo } from './event-matching.js';
 import { PROVIDER_LABELS, AIO_PROVIDERS, fetchJson, appendPath } from './providers.js';
 import { rankStreams, eligibleHeight, advertisedQuality, streamIdentity } from './stream-quality.js';
@@ -29,12 +30,16 @@ async function sourceStreams(src, env, timeout, diagnostic) {
   const started = performance.now();
   const provider = AIO_PROVIDERS.find(p => p.key === src.provider);
   if (!provider) return [];
-  const base = src.viaAio ? env.AIOSTREAMS_MANIFEST_URL : env[provider.env];
+  const base = env.directSource ? env.directSource(src.provider, src.id)
+    : src.viaAio && src.provider === 'NUVIO' && src.id.startsWith('nuvio_sport_') && env.SPORTS_MANIFEST_URL
+    ? env.SPORTS_MANIFEST_URL : src.viaAio ? env.AIOSTREAMS_MANIFEST_URL : env[provider.env];
   if (!base) return [];
   try {
-    const data = await fetchJson(streamUrl(base, provider.type, src.id), timeout, undefined, env.FETCH_AIOSTREAMS);
+    const deadline = env.SPORTHUB_PROFILE === "multi" && src.provider === "PP" && timeout === 12000 ? 16000 : timeout;
+    const data = await fetchJson(streamUrl(base, provider.type, src.id), deadline, undefined, env.FETCH_AIOSTREAMS);
     if (!env.SPORTHUB_HOSTED && timeout >= 12000) providerHealth.delete(src.provider);
-    const raw = arr(data.streams);
+    const raw = env.directSource && src.provider === 'NUVIO'
+      ? nativeStreams(arr(data.streams)) : arr(data.streams);
     const externalMedia = raw.map(externalMediaStream).filter(stream => isUsableStream(stream, 'any'));
     const playable = [...raw.filter(stream => isUsableStream(stream, 'any')), ...externalMedia];
     if (diagnostic) {
@@ -84,14 +89,14 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
     for (const candidate of group) {
       if (candidate.codes.includes('en') && streamLanguageAllowed(candidate, env.SPORTHUB_STREAM_LANGUAGES)
           && advertisedQuality(candidate.stream).height >= Math.max(720, parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || 0)
-          && eligibleHeight(candidate.stream, 720)) enough.add(streamIdentity(candidate));
+          && eligibleHeight(candidate.stream, 720, true, env.PLAYLIST_HOST)) enough.add(streamIdentity(candidate));
     }
     if (enough.size >= 3) signalReady();
   });
   const all = Promise.allSettled(tasks);
   const onDemand = env.SPORTHUB_CATALOG_FIRST === 'true' && waitUntil && tasks.length > 1;
   let bounded = false;
-  if (waitUntil && env.SPORTHUB_FAST_RESPONSES === 'true') {
+  if (waitUntil && env.SPORTHUB_EARLY_RETURN === 'true') {
     let deadline;
     if (onDemand) {
       await Promise.race([all, ready, new Promise(resolve => {
@@ -126,7 +131,7 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
     const candidates = sourceIds.flatMap((_, i) => completed.get(i) || []);
     const preferred = candidates.filter(candidate => streamLanguageAllowed(candidate, preference));
     metrics.languageExcluded = candidates.length - preferred.length;
-    return rankStreams(preferred, {
+    return rankStreams(preferred, { playlistHost: env.PLAYLIST_HOST, qualityCache: env.qualityCache,
       preferEnglish, qualityFirst: true, metrics, waitUntil: env.SPORTHUB_HOSTED ? undefined : waitUntil, deduplicate: true, quick: env.SPORTHUB_FAST_RESPONSES === 'true',
       minimumHeight: parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || 0,
       keepUnknown: !parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || env.SPORTHUB_MIN_STREAM_RESOLUTION.endsWith(",unknown"),

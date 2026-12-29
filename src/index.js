@@ -1,3 +1,4 @@
+import { channelResponse } from '../channels.mjs'
 import { favouriteRow, favouriteGames, favouritesFor } from './favourites.js';
 import { makeId, parseId } from './event-id.js';
 import { prepareSchedule, SPORTS, OPTIONAL_SPORT_IDS, arr, sportFrom, displayEventName, cleanEventDescription, eventFrom, sameFixture, mergeEvents, matchesCatalog, scheduledEvents } from './event-matching.js';
@@ -138,6 +139,9 @@ export default {
     }
     const reporting = url.pathname === '/diagnostics/recognition.json';
     if (reporting) liveOptions.report = {};
+
+    const channel = await channelResponse(url.pathname, publicBase || url.origin, env, metaOf, fetchStreams);
+    if (channel) return json(channel);
     const catalogMatch = reporting ? [null, 'live_now'] : url.pathname.match(/^\/catalog\/tv\/([^/]+?)(?:\/(.*))?\.json$/);
     if (catalogMatch) {
       const catalogId = decodeURIComponent(catalogMatch[1]);
@@ -334,4 +338,4 @@ export default {
     return json({ error: 'Not found' }, 404);
   }
 };
-export { SPORTS, SPORT_ICONS, PROVIDERS, eventFrom, sameFixture, mergeEvents, makeId, parseId, manifest, metaOf, sportFrom, appendPath, isUsableStream, isEnglishStream };
+export { fetchStreams, SPORTS, SPORT_ICONS, PROVIDERS, eventFrom, sameFixture, mergeEvents, makeId, parseId, manifest, metaOf, sportFrom, appendPath, isUsableStream, isEnglishStream };
