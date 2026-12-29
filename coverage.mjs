@@ -85,6 +85,24 @@ export async function sportsPage(env, route, fetcher) {
   return readSports(env,'catalog/tv/'+row.id+(extra?'/'+extra:'')+'.json',fetcher)
 }
 
+const liveSnapshots = new Map()
+export async function liveSupplement(env, route, ctx, load = sportsPage, budget = 1500) {
+  const key = JSON.stringify([env.SPORTS_MANIFEST_URL,route.id,route.extra.toString()])
+  const task = load(env,route).then(page=>{
+    if (!Array.isArray(page?.metas)) return null
+    liveSnapshots.delete(key)
+    if (liveSnapshots.size >= 16) liveSnapshots.delete(liveSnapshots.keys().next().value)
+    liveSnapshots.set(key,{page,until:Date.now()+300000})
+    return page
+  }).catch(()=>null)
+  ctx.waitUntil(task)
+  let timer
+  const result = await Promise.race([task,new Promise(resolve=>{timer=setTimeout(resolve,budget)})])
+  clearTimeout(timer)
+  const saved = liveSnapshots.get(key)
+  return result || (saved?.until > Date.now() ? saved.page : null)
+}
+
 export function completeLive(cards, items, parseId, makeCard) {
   const known = new Set()
   for (const card of cards) {

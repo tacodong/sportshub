@@ -1,7 +1,7 @@
 import { directEnv } from './direct.mjs'
 import { filterPlayback } from './playback.mjs'
 import { pilotPath, markUnavailable, visibleCards } from './discovery.mjs'
-import { catalogs, extendManifest, sportsRoute, sportsPage, completeLive } from './coverage.mjs'
+import { catalogs, extendManifest, sportsRoute, sportsPage, completeLive, liveSupplement } from './coverage.mjs'
 import { parseId, metaOf, eventFrom } from './src/index.js'
 import addon from './src/worker.js'
 import { qualityContext, prewarm } from './prewarm.mjs'
@@ -38,11 +38,12 @@ const pilot = {
     url.pathname = path
     url.search = ''
     const supplement = route && !Number(route.extra.get('skip'))
-      ? sportsPage(env,route).catch(()=>null) : null
+      ? liveSupplement(env,route,ctx) : null
     env = qualityContext(url, env, ctx)
-    const response = await addon.fetch(new Request(url, {method:request.method}), env, ctx,
-      {publicBase:url.origin + prefix})
-    if (url.pathname.startsWith('/artwork/')) return response
+    const internal = new Request(url, {method:request.method})
+    // Artwork contains no install URLs; use the shared rendered-PNG cache only after the key check above.
+    if (path.startsWith('/artwork/')) return addon.fetch(internal,env,ctx)
+    const response = await addon.fetch(internal,env,ctx,{publicBase:url.origin + prefix})
     const extra = await supplement
     if (!response.ok && !extra?.metas) return response
     const data = response.ok ? await response.json() : {metas:[]}

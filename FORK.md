@@ -19,8 +19,10 @@ Keep SPORTHUB_EARLY_RETURN off to retain late alternatives even when quick
 catalog checks are enabled.
 
 The Worker augments live listings with unmatched native fixtures, preserves
-replay and network routes, ranks distinct playback requests and enriches
-quality in the background. Deployment-specific names, secrets, time zone and
+replay and network routes, bounds the live supplement wait to 1.5 seconds
+with a last-good snapshot, ranks distinct playback requests and enriches
+quality in the background. Rendered artwork is shared only after the install
+key is checked; the rendered cache does not store the key. Deployment-specific names, secrets, time zone and
 rollout policy belong to the operator. Test both keyed and unkeyed requests,
 catalog continuity and real playback before rollout.
 
