@@ -6,8 +6,13 @@ import { parseId, metaOf, eventFrom } from './src/index.js'
 import addon from './src/worker.js'
 import { qualityContext, prewarm } from './prewarm.mjs'
 import { shortlist, formatStreams } from './shortlist.mjs'
+import { cachedStreams } from './streams.mjs'
 
 export default {
+  fetch: (request, env, ctx) => cachedStreams(request, ctx, () => pilot.fetch(request, env, ctx))
+}
+
+const pilot = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url)
     env = directEnv(env,url.pathname)
