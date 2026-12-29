@@ -23,3 +23,18 @@ replay and network routes, ranks distinct playback requests and enriches
 quality in the background. Deployment-specific names, secrets, time zone and
 rollout policy belong to the operator. Test both keyed and unkeyed requests,
 catalog continuity and real playback before rollout.
+
+## Saved stream lists
+
+Finding a game's streams takes about six seconds. `streams.mjs` keeps each
+non-empty stream list in the edge cache for five minutes. For 30 seconds it is
+served as it is. After that it is served at once while a new lookup replaces
+it. Empty or failed lookups are never kept and never replace a good list. The
+key is a hash of the whole request path, including the install key, so installs
+share nothing. A replaced install key can still open its saved lists until they
+expire.
+
+Unlike the quality cache, this one holds playback links. Links sampled on
+December 28, 2026 stayed the same between lookups, and any time stamps in them
+were hours ahead. Clients whose link stopped working send `Cache-Control:
+no-cache` for a new lookup. Remove this when upstream saves its own answers.
