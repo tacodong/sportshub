@@ -94,7 +94,7 @@ export async function warm({origin,event,cache},run) {
 
 // One edge-cache read per event. Neither signed URLs nor headers leave the
 // request as cache keys or values. Refresh a bounded batch after responding.
-export async function enrich(requests,{origin,event,cache,ctx,fetcher,now=Date.now()}) {
+export async function enrich(requests,{origin,event,cache,ctx,fetcher,health,onDead,now=Date.now()}) {
   const hits=new Map()
   if (!cache || !requests.length) return hits
   const key=origin+'/.quality/v1/'+await digest(event)
@@ -115,19 +115,22 @@ export async function enrich(requests,{origin,event,cache,ctx,fetcher,now=Date.n
     }
     if (pending.length<8) pending.push({hash,request})
   }
-  if (!pending.length || inflight.has(key)) return hits
+  if (!pending.length) return hits
+  if (inflight.has(key)) { health?.incomplete(); return hits }
   inflight.add(key)
+  const done = health?.begin()
   async function refresh() {
     async function worker() {
       while (pending.length) {
         const {hash,request}=pending.shift()
         const result=await inspect(request,fetcher).catch(()=>null)
+        if (result?.state === 'dead') onDead?.(request.key)
         if (result || !updated[hash]) updated[hash]={at:now,...result}
       }
     }
     await Promise.all(Array.from({length:4},worker))
     await cache.put(key,Response.json(updated,{headers:{'cache-control':'public, max-age=300'}}))
   }
-  ctx.waitUntil(refresh().catch(()=>{}).finally(()=>inflight.delete(key)))
+  ctx.waitUntil(refresh().catch(()=>{}).finally(()=>{inflight.delete(key); done?.()}))
   return hits
 }

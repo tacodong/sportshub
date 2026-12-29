@@ -9,7 +9,7 @@ function harness(path='/install-key/stream/tv/sh_game.json') {
   h.cache = {match:async k => store.get(k)?.clone(), put:async (k,v) => { store.set(k,v) }}
   h.get = async ({url=path, method='GET', headers={}}={}) => {
     const res = await cachedStreams(new Request('https://pilot.example'+url,{method,headers}), {waitUntil:p => pending.push(p)},
-      async () => { h.calls++; await h.wait; return Response.json(h.answer(),{status:h.status,headers:{'cache-control':'private, no-store'}}) },
+      async health => { h.calls++; h.onLookup?.(health); await h.wait; return Response.json(await h.answer(),{status:h.status,headers:{'cache-control':'private, no-store'}}) },
       {cache:h.cache, now:() => h.at})
     return {res, body:await res.json()}
   }
@@ -85,4 +85,41 @@ test('lists, other methods and a cache outage pass straight through', async () =
   assert.equal(h.store.size, 0)
   h.cache = {match:async () => { throw Error('down') }, put:async () => { throw Error('down') }}
   assert.equal((await h.get()).body.streams.length, 1)
+})
+
+test('late conclusive failures are removed from a saved partial list without discarding backups', async () => {
+  const h = harness()
+  h.answer = () => ({streams:[{url:link},{url:link+'2'}]})
+  let health, done
+  h.onLookup = probe=>{if (!health) { health = probe; done = probe.begin() }}
+  await h.get()
+  health.dead({url:link})
+  done()
+  await h.settle()
+  h.answer = () => ({streams:[]})
+  const {body} = await h.get()
+  assert.deepEqual(body.streams,[{url:link+'2'}])
+  h.at += 2500
+  assert.deepEqual((await h.get()).body.streams,body.streams)
+  await h.settle()
+  assert.equal(h.calls,2)
+  assert.deepEqual((await h.get()).body.streams,body.streams)
+  await h.settle()
+})
+
+test('a late relay probe repairs the cache even if the only saved stream was returned to the client', async () => {
+  const { filterPlayback } = await import('./playback.mjs')
+  const h = harness()
+  const stream = {url:'https://relay.test/api/manifest.m3u8',description:'Addon: Nuvio'}
+  const aux = {origin:'https://pilot.example',budget:1,waitUntil:p=>h.pending.push(p)}
+  let resolve, healthy
+  const response = new Promise(r=>{resolve=r})
+  h.onLookup = probe=>{healthy = probe}
+  h.answer = async () => ({streams:await filterPlayback([stream],{PLAYLIST_HOST:'relay.test'},()=>response,{...aux,health:healthy})})
+  assert.deepEqual((await h.get()).body.streams,[stream])
+  resolve(new Response(null,{status:410}))
+  await h.settle(); await h.settle()
+  h.answer = () => ({streams:[]})
+  assert.deepEqual((await h.get()).body.streams,[])
+  assert.equal(h.calls,2)
 })

@@ -10,11 +10,11 @@ import { cachedStreams } from './streams.mjs'
 import { fallbackStreams } from './fallback.mjs'
 
 export default {
-  fetch: (request, env, ctx) => cachedStreams(request, ctx, () => pilot.fetch(request, env, ctx))
+  fetch: (request, env, ctx) => cachedStreams(request, ctx, health => pilot.fetch(request, env, ctx, health))
 }
 
 const pilot = {
-  async fetch(request, env, ctx) {
+  async fetch(request, env, ctx, health) {
     const url = new URL(request.url)
     env = directEnv(env,url.pathname)
     const prefix = '/' + env.INSTALL_KEY
@@ -42,8 +42,9 @@ const pilot = {
     let streamStatus
     if (path.startsWith('/stream/')) env = {...env,onStreamResult:(count,upstream,reason)=>{
       streamStatus = {upstream,reason}
+      if (upstream) health?.incomplete()
     }}
-    env = qualityContext(url, env, ctx)
+    env = qualityContext(url, env, ctx, health)
     const internal = new Request(url, {method:request.method})
     // Artwork contains no install URLs; use the shared rendered-PNG cache only after the key check above.
     if (path.startsWith('/artwork/')) return addon.fetch(internal,env,ctx)
@@ -60,7 +61,7 @@ const pilot = {
       } else data.name = 'SportsHub Pilot'
       data.catalogs[0].name = 'SportsHub · Live Now · Ranked'
     }
-    const context = {origin:url.origin, scope:prefix, cache:globalThis.caches?.default, waitUntil:ctx.waitUntil.bind(ctx)}
+    const context = {health, origin:url.origin, scope:prefix, cache:globalThis.caches?.default, waitUntil:ctx.waitUntil.bind(ctx)}
     if (data.metas && path.startsWith('/catalog/tv/live_now')) {
       if (Array.isArray(extra?.metas)) {
         data.metas = completeLive(data.metas, extra.metas, parseId, item => {
@@ -84,6 +85,7 @@ const pilot = {
         if (fallback) {
           const page = await sportsPage({...env,onNativeStreamError:()=>{fallbackFailed=true}},fallback).catch(()=>null)
           if (!Array.isArray(page?.streams)) fallbackFailed = true
+          if (fallbackFailed) health?.incomplete()
           data.streams = await fallbackStreams(page?.streams, source, env, context)
         }
       }

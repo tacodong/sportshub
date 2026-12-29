@@ -5,10 +5,10 @@ function options(event, url, ctx) {
   return {origin:url.origin, event, ctx, cache:globalThis.caches.default}
 }
 
-export function qualityContext(url, env, ctx) {
+export function qualityContext(url, env, ctx, health) {
   const id = url.pathname.match(/^\/stream\/(?:tv|series)\/(sh_[\w-]+)\.json$/)?.[1]
   if (!id || !globalThis.caches?.default) return env
-  return {...env, qualityCache: requests => enrich(requests, options(id,url,ctx))}
+  return {...env, streamHealth:health, qualityCache: (requests,onDead) => enrich(requests, {...options(id,url,ctx),health,onDead})}
 }
 
 // Warm one rotating catalog card or the selected game's known sources.

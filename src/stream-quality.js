@@ -101,6 +101,7 @@ async function checkPlaylist(url, headers, timeout) {
 }
 
 function playlistRequest(stream, playlistHost) {
+  if (stream.drm || stream.drmKey || stream.headers || stream.behaviorHints?.headers) return;
   const url = playlistUrl(stream.url, playlistHost);
   if (!url) return;
   const headers = Object.entries({
@@ -167,7 +168,7 @@ function firstPerProvider(entries) {
   return [...first, ...remaining];
 }
 
-export async function rankStreams(candidates, { playlistHost, qualityCache, preferEnglish = true, quick = false, qualityFirst = false, minimumHeight = 0, keepUnknown = true, maximumPerAddon = Infinity, deduplicate = false, metrics, waitUntil } = {}) {
+export async function rankStreams(candidates, { playlistHost, qualityCache, streamHealth, preferEnglish = true, quick = false, qualityFirst = false, minimumHeight = 0, keepUnknown = true, maximumPerAddon = Infinity, deduplicate = false, metrics, waitUntil } = {}) {
   const entries = candidates.map(candidate => ({
     ...candidate,
     languageRank: Number(candidate.language === 'english' || candidate.language === 'other')
@@ -178,7 +179,9 @@ export async function rankStreams(candidates, { playlistHost, qualityCache, pref
   const byQuality = [...entries].sort(compareQuality);
   const orderedRequests = firstPerProvider(byQuality.filter(entry => entry.request));
   const checks = qualityCache
-    ? await qualityCache(orderedRequests.map(e => e.request)).catch(() => new Map())
+    ? await qualityCache(orderedRequests.map(e => e.request),key => {
+      for (const entry of orderedRequests) if (entry.request.key === key) streamHealth?.dead(entry.stream);
+    }).catch(() => new Map())
     : new Map();
   const queue = new Map();
   for (const { request } of qualityCache ? [] : orderedRequests) {

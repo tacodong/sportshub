@@ -138,7 +138,7 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
     const candidates = sourceIds.flatMap((_, i) => completed.get(i) || []);
     const preferred = candidates.filter(candidate => streamLanguageAllowed(candidate, preference));
     metrics.languageExcluded = candidates.length - preferred.length;
-    return rankStreams(preferred, { playlistHost: env.PLAYLIST_HOST, qualityCache: env.qualityCache,
+    return rankStreams(preferred, { playlistHost: env.PLAYLIST_HOST, qualityCache: env.qualityCache, streamHealth: env.streamHealth,
       preferEnglish, qualityFirst: true, metrics, waitUntil: env.SPORTHUB_HOSTED ? undefined : waitUntil, deduplicate: true, quick: env.SPORTHUB_FAST_RESPONSES === 'true',
       minimumHeight: parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || 0,
       keepUnknown: !parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || env.SPORTHUB_MIN_STREAM_RESOLUTION.endsWith(",unknown"),
