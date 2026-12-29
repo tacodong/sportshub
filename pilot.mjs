@@ -1,12 +1,13 @@
 import { directEnv } from './direct.mjs'
 import { filterPlayback } from './playback.mjs'
 import { pilotPath, markUnavailable, visibleCards } from './discovery.mjs'
-import { browserLinks, catalogs, extendManifest, sportsRoute, sportsPage, completeLive } from './coverage.mjs'
+import { catalogs, extendManifest, sportsRoute, sportsPage, completeLive } from './coverage.mjs'
 import { parseId, metaOf, eventFrom } from './src/index.js'
 import addon from './src/worker.js'
 import { qualityContext, prewarm } from './prewarm.mjs'
 import { shortlist, formatStreams } from './shortlist.mjs'
 import { cachedStreams } from './streams.mjs'
+import { fallbackStreams } from './fallback.mjs'
 
 export default {
   fetch: (request, env, ctx) => cachedStreams(request, ctx, () => pilot.fetch(request, env, ctx))
@@ -75,7 +76,7 @@ const pilot = {
         const fallback = source && sportsRoute('/stream/tv/'+encodeURIComponent(source.id)+'.json')
         if (fallback) {
           const page = await sportsPage(env,fallback).catch(()=>null)
-          data.streams = browserLinks(page?.streams)
+          data.streams = await fallbackStreams(page?.streams, source, env, context)
         }
       }
       if (ranked.length && !data.streams.length) {

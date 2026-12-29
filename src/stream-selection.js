@@ -25,6 +25,11 @@ function externalMediaStream(stream) {
     return null;
   }
 }
+function playableRows(raw) {
+  const externalMedia = raw.map(externalMediaStream).filter(stream => isUsableStream(stream, 'any'));
+  const playable = [...raw.filter(stream => isUsableStream(stream, 'any')), ...externalMedia];
+  return { playable, externalMedia };
+}
 const providerHealth = new Map();
 async function sourceStreams(src, env, timeout, diagnostic) {
   const started = performance.now();
@@ -40,8 +45,7 @@ async function sourceStreams(src, env, timeout, diagnostic) {
     if (!env.SPORTHUB_HOSTED && timeout >= 12000) providerHealth.delete(src.provider);
     const raw = env.directSource && src.provider === 'NUVIO'
       ? nativeStreams(arr(data.streams)) : arr(data.streams);
-    const externalMedia = raw.map(externalMediaStream).filter(stream => isUsableStream(stream, 'any'));
-    const playable = [...raw.filter(stream => isUsableStream(stream, 'any')), ...externalMedia];
+    const { playable, externalMedia } = playableRows(raw);
     if (diagnostic) {
       const usable = playable.filter(stream => streamLanguageAllowed(classifyLanguage(stream), env.SPORTHUB_STREAM_LANGUAGES));
       const notices = raw.filter(stream => stream?.externalUrl).map(stream =>
@@ -146,4 +150,4 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
   return completed.size === returned ? ranked : rank();
 }
 
-export { fetchStreams, sourceStreams, isEnglishStream, isUsableStream, streamSourceKey };
+export { fetchStreams, sourceStreams, isEnglishStream, isUsableStream, streamSourceKey, playableRows, externalMediaStream };
