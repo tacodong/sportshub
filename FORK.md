@@ -46,4 +46,7 @@ expire.
 Unlike the quality cache, this one holds playback links. Links sampled on
 December 28, 2026 stayed the same between lookups, and any time stamps in them
 were hours ahead. Clients whose link stopped working send `Cache-Control:
-no-cache` for a new lookup. Remove this when upstream saves its own answers.
+no-cache` for a separate new lookup. Concurrent normal requests for the
+same path in one isolate share the serialized answer, not the I/O. Catalog
+prewarming still checks only known sources for quality; it does not populate
+the stream-list cache or add another full lookup. Remove this when upstream saves its own answers.

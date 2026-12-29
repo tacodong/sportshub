@@ -26,7 +26,6 @@ test('a second look within the fresh window is served without asking again', asy
   assert.equal(res.headers.get('cache-control'), 'private, no-store')
   assert.equal(res.headers.get('access-control-allow-origin'), '*')
   assert.equal(h.calls, 1)
-  assert.equal(h.pending.length, 0)
 })
 test('an older answer is served at once and replaced behind it, once', async () => {
   const h = harness()

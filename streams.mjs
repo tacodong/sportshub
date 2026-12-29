@@ -10,8 +10,10 @@ async function hash(value) {
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2,'0')).join('')
 }
 
-const refreshing = new Set()
+const inflight = new Map()
+const MAX_LOOKUP = 45000
 const retained = {'content-type':'application/json','cache-control':`public, max-age=${KEEP/1000}`}
+const reply = ({text,status,headers}) => new Response(text,{status,headers})
 const client = {'content-type':'application/json','access-control-allow-origin':'*','cache-control':'private, no-store'}
 
 export async function cachedStreams(request, ctx, lookup, {cache = globalThis.caches?.default, now = Date.now} = {}) {
@@ -20,7 +22,7 @@ export async function cachedStreams(request, ctx, lookup, {cache = globalThis.ca
   // Hash the whole path, including the install key, to keep installs separate.
   const key = url.origin + '/.streams/v2/' + await hash(url.pathname)
 
-  async function look() {
+  async function look(isCurrent) {
     const dead = new Set()
     let incomplete = false, pending = 0, marker, writes = Promise.resolve()
     const health = {
@@ -50,7 +52,7 @@ export async function cachedStreams(request, ctx, lookup, {cache = globalThis.ca
       const original = data.streams
       const prune = () => { data.streams = original.filter(stream=>!dead.has(playbackKey(stream))); return JSON.stringify(data) }
       text = prune()
-      if (data.streams.length) {
+      if (data.streams.length && isCurrent()) {
         const generation = pending ? crypto.randomUUID() : ''
         if (generation) marker = key+'/'+generation
         await cache.put(key,new Response(text,{headers:{...retained,'x-found-at':String(now()),
@@ -61,10 +63,41 @@ export async function cachedStreams(request, ctx, lookup, {cache = globalThis.ca
     return new Response(text,{status:response.status,headers:response.headers})
   }
 
-  if (/no-cache|no-store/i.test(request.headers.get('cache-control') || '')) return look()
+  async function shared(bypass = false) {
+    let entry = inflight.get(key)
+    if (!bypass && entry && entry.until > now()) {
+      // Do not await the owner's I/O or consume its Response. Each follower
+      // uses its own timer and reads only a serialized result from the isolate.
+      while (!entry.result && !entry.failed && entry.until > now()) {
+        await new Promise(resolve=>setTimeout(resolve,40))
+      }
+      if (entry.result) return reply(entry.result)
+      if (entry.failed) throw Error('Stream lookup failed')
+      return shared()
+    }
+    entry = {until:now()+MAX_LOOKUP}
+    inflight.set(key,entry)
+    const current = ()=>inflight.get(key) === entry
+    const task = (async()=>{
+      try {
+        const res = await look(current)
+        entry.result = {text:res.body ? await res.text() : null, status:res.status, headers:[...res.headers]}
+        return reply(entry.result)
+      } catch (error) {
+        entry.failed = true
+        throw error
+      } finally {
+        if (current()) inflight.delete(key)
+      }
+    })()
+    ctx.waitUntil(task.then(()=>{},()=>{}))
+    return task
+  }
+
+  if (/no-cache|no-store/i.test(request.headers.get('cache-control') || '')) return shared(true)
   const saved = await cache.match(key).catch(()=>null)
   const age = saved ? now()-Number(saved.headers.get('x-found-at')) : Infinity
-  if (!(age >= 0 && age < KEEP)) return look()
+  if (!(age >= 0 && age < KEEP)) return shared()
   let text = await saved.text()
   const generation = saved.headers.get('x-health')
   if (generation) {
@@ -73,13 +106,12 @@ export async function cachedStreams(request, ctx, lookup, {cache = globalThis.ca
       const data = JSON.parse(text)
       const ids = await Promise.all(data.streams.map(stream=>hash(playbackKey(stream))))
       data.streams = data.streams.filter((_,i)=>!removed.has(ids[i]))
-      if (!data.streams.length) return look()
+      if (!data.streams.length) return shared()
       text = JSON.stringify(data)
     }
   }
-  if (age >= (saved.headers.get('x-partial') === 'true' ? PARTIAL : FRESH) && !refreshing.has(key)) {
-    refreshing.add(key)
-    ctx.waitUntil(look().catch(()=>{}).finally(()=>refreshing.delete(key)))
+  if (age >= (saved.headers.get('x-partial') === 'true' ? PARTIAL : FRESH) && !inflight.has(key)) {
+    ctx.waitUntil(shared().catch(()=>{}))
   }
   return new Response(text,{headers:client})
 }
