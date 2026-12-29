@@ -4,6 +4,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund && npm cache clean --force && mkdir /app/data && chown node:node /app/data
 COPY src/*.js ./src/
+COPY channels.mjs direct.mjs shortlist.mjs ./
 COPY docs/catalogs.js docs/team-index.js docs/languages.js docs/favourites.js docs/favourites.css ./docs/
 COPY hosted/public/setup.css ./hosted/public/
 COPY assets/AtkinsonHyperlegibleNext.ttf ./assets/

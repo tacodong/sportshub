@@ -18,3 +18,7 @@
 
 !hosted/public/themes/
 !hosted/public/themes/*.png
+
+!channels.mjs
+!direct.mjs
+!shortlist.mjs

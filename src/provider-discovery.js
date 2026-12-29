@@ -20,7 +20,9 @@ async function catalogPage(url, env, cf) {
 
 async function providerCatalog(p, env, filter = true, aioCatalog) {
   const path = `catalog/${p.type}/${encodeURIComponent(aioCatalog || p.catalog)}.json`;
-  const base = aioCatalog ? env.AIOSTREAMS_MANIFEST_URL : env[p.env];
+  const base = env.directCatalog ? env.directCatalog(p.key, aioCatalog)
+    : aioCatalog ? env.AIOSTREAMS_MANIFEST_URL : env[p.env];
+  if (!base) throw Error('Catalog disabled');
   const cf = env.SPORTHUB_FAST_RESPONSES === 'true' ? {
     cacheEverything: true, cacheTtlByStatus: { '200-299': 25, '300-599': 0 }
   } : undefined;
@@ -50,6 +52,7 @@ function aioCatalogs(manifest, provider, sport) {
       (provider.key === 'CNC' && (CNC_SD_CATALOG.test(entry.id) || /(?:^|\.)cnc_[a-z]+LiveEvents_tv$/i.test(entry.id)))));
 }
 async function aioManifest(env) {
+  if (env.directManifest) return env.directManifest;
   return fetchJson(env.AIOSTREAMS_MANIFEST_URL, env.SPORTHUB_CATALOG_FIRST === 'true' ? 1600 : 6000, {
     cacheEverything: true, cacheTtlByStatus: { '200-299': 90, '400-599': 0 }
   }, env.FETCH_AIOSTREAMS);
@@ -84,6 +87,9 @@ async function discoverLiveEvents(env, checkAllAddOnCards, checkScoreboard, prog
   });
   const [nuvio, pengu, cnc] = choices;
   const selected = [nuvio, pengu || cnc].filter(Boolean);
+  const nebula = AIO_PROVIDERS.find(p => p.key === 'NEBULA');
+  const catalog = aioCatalogs(env.SPORTHUB_PROFILE === "multi" ? manifest : env.directManifest, nebula)[0];
+  if (catalog && !checkScoreboard) selected.push({ provider: nebula, catalog });
   if (checkScoreboard) {
     selected.splice(0, selected.length, ...choices.filter(Boolean));
     for (const provider of AIO_PROVIDERS) {

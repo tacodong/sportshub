@@ -1,0 +1,82 @@
+import { directEnv } from './direct.mjs'
+import { filterPlayback } from './playback.mjs'
+import { pilotPath, markUnavailable, visibleCards } from './discovery.mjs'
+import { browserLinks, catalogs, extendManifest, sportsRoute, sportsPage, completeLive } from './coverage.mjs'
+import { parseId, metaOf, eventFrom } from './src/index.js'
+import addon from './src/worker.js'
+import { qualityContext, prewarm } from './prewarm.mjs'
+import { shortlist, formatStreams } from './shortlist.mjs'
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url)
+    env = directEnv(env,url.pathname)
+    const prefix = '/' + env.INSTALL_KEY
+    if (!env.INSTALL_KEY || !env.AIOSTREAMS_MANIFEST_URL || !url.pathname.startsWith(prefix + '/'))
+      return new Response(null, {status:404})
+    const raw = url.pathname.slice(prefix.length)
+    const route = sportsRoute(raw)
+    const headers = {'access-control-allow-origin':'*','cache-control':'private, no-store'}
+    if (request.method !== 'GET') return new Response(null,{status:405})
+    if (route && !raw.startsWith('/catalog/tv/live_now')) {
+      // Preserve native replay episodes, media headers, browser links and network paging.
+      try {
+        const page = await sportsPage(env,route)
+        return page ? Response.json(page,{headers}) : new Response(null,{status:404})
+      } catch { return new Response(null,{status:502,headers}) }
+    }
+    const path = pilotPath(raw)
+    if (raw.startsWith('/catalog/tv/live_now') && !route) return new Response(null,{status:404})
+    if (!path) return new Response(null, {status:404})
+    url.pathname = path
+    url.search = ''
+    const supplement = route && !Number(route.extra.get('skip'))
+      ? sportsPage(env,route).catch(()=>null) : null
+    env = qualityContext(url, env, ctx)
+    const response = await addon.fetch(new Request(url, {method:request.method}), env, ctx,
+      {publicBase:url.origin + prefix})
+    if (url.pathname.startsWith('/artwork/')) return response
+    const extra = await supplement
+    if (!response.ok && !extra?.metas) return response
+    const data = response.ok ? await response.json() : {metas:[]}
+    if (data.catalogs) {
+      try { extendManifest(data, await catalogs(env)) }
+      catch { return new Response(null,{status:502,headers}) }
+      if (env.SPORTHUB_PROFILE === 'multi') {
+        data.id = 'community.sportshub.live.multi'
+        data.name = 'SportsHub Multi'
+      } else data.name = 'SportsHub Pilot'
+      data.catalogs[0].name = 'SportsHub · Live Now · Ranked'
+    }
+    const context = {origin:url.origin, cache:globalThis.caches?.default, waitUntil:ctx.waitUntil.bind(ctx)}
+    if (data.metas && path.startsWith('/catalog/tv/live_now')) {
+      data.metas = await visibleCards(data.metas, context)
+      if (Array.isArray(extra?.metas)) {
+        data.metas = completeLive(data.metas, extra.metas, parseId, item => {
+          let event
+          try { event = eventFrom(item,'NUVIO',false) } catch { /* Keep unrecognized fixtures. */ }
+          event ||= {name:item.name, sport:'other'}
+          return metaOf({...event,sourceIds:[{provider:'NUVIO',id:item.id,viaAio:true}]},url.origin+prefix,'png')
+        })
+      }
+    }
+    prewarm(data, url, env, ctx)
+    if (data.streams) {
+      const ranked = shortlist(data.streams)
+      data.streams = formatStreams(await filterPlayback(ranked, env, fetch, context))
+      if (!data.streams.length) {
+        const id = path.match(/^\/stream\/(?:tv|series)\/(sh_[\w-]+)\.json$/)?.[1]
+        const source = id && parseId(id)?.sources?.find(s => s.provider === 'NUVIO')
+        const fallback = source && sportsRoute('/stream/tv/'+encodeURIComponent(source.id)+'.json')
+        if (fallback) {
+          const page = await sportsPage(env,fallback).catch(()=>null)
+          data.streams = browserLinks(page?.streams)
+        }
+      }
+      if (ranked.length && !data.streams.length) {
+        ctx.waitUntil(markUnavailable(path, context).catch(() => {}))
+      }
+    }
+    return Response.json(data,{headers})
+  }
+}

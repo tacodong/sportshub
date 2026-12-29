@@ -180,7 +180,7 @@ async function checkAddOnCards(events, known, env, previous, now, liveScoreboard
       if (!requests.has(key)) requests.set(key, sourceStreams(record.source, env, 3000));
       const streams = await requests.get(key);
       const playable = streams.filter(stream => streamLanguageAllowed(classifyLanguage(stream), preference)
-        && eligibleHeight(stream, parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || 0, !parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || env.SPORTHUB_MIN_STREAM_RESOLUTION.endsWith(",unknown")));
+        && eligibleHeight(stream, parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || 0, !parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || env.SPORTHUB_MIN_STREAM_RESOLUTION.endsWith(",unknown"), env.PLAYLIST_HOST));
       if (candidate.event.sport === 'other' && !candidate.event.sportLabel) record.sport = channelSport(streams);
       record.playableAt = playable.length ? now : 0;
       record.channelOnly = playable.length > 0 && playable.every(isChannelFeed);
