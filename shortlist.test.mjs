@@ -168,3 +168,21 @@ test('placeholders are not channels and a server number survives tight budgets',
   assert.match(text,/Server 42/)
   assert.ok(text.length <= 70)
 })
+
+test('skips provider boilerplate and fills only agreeing duplicate channel metadata', () => {
+  const base = {url:'https://video.test/live.mp4', name:'1080p · English', description:'PlayFyProvider · Auto\nAddon: CNCVerse'}
+  const richer = {...base,description:'PlayFyProvider · Auto\nESPN\nAddon: CNCVerse'}
+  assert.match(label(formatStreams([richer])[0]), /CNCVerse · ESPN/)
+  assert.match(label(formatStreams(shortlist([base,richer]))[0]), /CNCVerse · ESPN/)
+  const disagree = {...richer,description:'TNT SPORTS [BR]\nAddon: CNCVerse'}
+  assert.doesNotMatch(label(formatStreams(shortlist([richer,disagree]))[0]), /TNT|BR/)
+})
+
+test('within-source ranking keeps the richer channel without using another slot', async () => {
+  const { rankStreams } = await import('./src/stream-quality.js')
+  const url = 'https://video.test/live.mp4'
+  const rows = await rankStreams(['PlayFyProvider · Auto','ESPN'].map(description=>({provider:'CNCVerse',
+    stream:{url,description}})),{deduplicate:true,maximumPerAddon:1})
+  assert.equal(rows.length,1)
+  assert.match(label(formatStreams(JSON.parse(JSON.stringify(rows)))[0]),/CNCVerse · ESPN/)
+})

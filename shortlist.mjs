@@ -10,15 +10,18 @@ export function playbackKey(s) {
 // SportsHub has already ranked within each language tier. Keep independent
 // playback requests distinct even when two providers use the same URL.
 export function shortlist(streams) {
-  const seen = new Set()
-  const unique = streams.filter(s => {
-    if (/Plays only in Nebula Player/i.test(s.description) && s.description.endsWith('Addon: Nebula Sports')) return false
-    if (!s.url) return true
+  const positions = new Map(), unique = []
+  for (const s of streams) {
+    if (/Plays only in Nebula Player/i.test(s.description) && s.description.endsWith('Addon: Nebula Sports')) continue
     const key = playbackKey(s)
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
+    if (positions.has(key)) {
+      const i = positions.get(key)
+      unique[i] = mergeDisplay(unique[i],s)
+    } else {
+      positions.set(key,unique.length)
+      unique.push(s)
+    }
+  }
   // Compare English and unclassified home feeds on picture quality.
   // Keep other languages as alternatives, then prefer evidence of a live playlist.
   const score = s => {
@@ -60,6 +63,19 @@ function channelFields(text) {
   return {channel,region,feed}
 }
 
+export function mergeDisplay(first, next) {
+  const a = displayFields(first), b = displayFields(next)
+  const fields = ['channel','region','feed']
+  const same = (x,y) => x.toLowerCase() === y.toLowerCase()
+  if (!a.description || !/\nAddon: [^\n]+$/.test(a.description) || !a.service || !b.service || !same(a.service,b.service) ||
+      fields.some(field=>a[field] && b[field] && !same(a[field],b[field]))) return first
+  const missing = fields.filter(field=>!a[field] && b[field])
+  if (!missing.length) return first
+  const lines = a.description.split('\n')
+  lines.splice(-1,0,...missing.map(field=>`Display ${field}: ${b[field]}`))
+  return {...first,description:lines.join('\n')}
+}
+
 function displayFields(stream) {
   const lines = stream.description?.split(/\r?\n/).map(s=>s.trim()).filter(Boolean) || []
   const source = lines.at(-1)?.match(/^Addon: (Nuvio|PenguPlay|CNCVerse|StremVerse|Nebula Sports)$/)?.[1]
@@ -75,8 +91,17 @@ function displayFields(stream) {
     }
     if (native) description = [...new Set([stream.name,stream.title,description].filter(Boolean))].join('\n')
   } else if (source) {
-    const text = lines.slice(0,-1).find(line=>!qualityLine.test(line) && !/^\d+p · Live$/i.test(line))
-    fields = channelFields(text?.replace(/^[^\p{L}\p{N}]*Nebula Sports(?: \w+)? · |^Live\s*\|\s*| · PenguTV$/giu,'').trim() || '')
+    for (const line of lines.slice(0,-1)) {
+      if (qualityLine.test(line) || line.startsWith("Display ") || /^\d+p · Live$|fps|Mbps|⚡ Verified/i.test(line)) continue
+      const text = line.replace(/^[^\p{L}\p{N}]*Nebula Sports(?: \w+)? · |^Live\s*\|\s*| · PenguTV$|^PlayFyProvider\s*·\s*/giu,'').trim()
+      const next = channelFields(text)
+      if (next.channel) { fields = {...fields,...next,feed:next.feed || fields.feed}; break }
+      if (next.feed) fields = next
+    }
+  }
+  for (const line of lines) {
+    const extra = line.match(/^Display (channel|region|feed): (.+)$/)
+    if (extra) fields[extra[1]] ||= extra[2]
   }
   const details = (stream.name || '').split(' · ')
     .filter(x=>x && !/^(Quality unknown|Bitrate unknown|Language unverified)$/i.test(x))
