@@ -279,10 +279,11 @@ export async function rankStreams(candidates, { playlistHost, qualityCache, pref
       const { name, title, description, ...playback } = stream;
       const resolutionLabel = quality.height ? `${quality.adaptive ? 'Up to ' : ''}${quality.height}p` : 'Quality unknown';
       const bitrateLabel = quality.bitrate ? `${Number((quality.bitrate / 1e6).toFixed(2))} Mbps ${quality.bitrateType}` : 'Bitrate unknown';
-      const details = [...new Set([name, title, description].filter(Boolean)), `Addon: ${provider}`].join('\n');
       const labels = [resolutionLabel,
         ...(quality.fps ? [quality.fps + ' fps'] : []), bitrateLabel, languageLabel || (language === 'english' ? 'English' : 'Language unverified')];
       if (state === 'verified') labels.push('⚡ Verified');
+      const metricsLine = labels.filter(label => /fps|Mbps|⚡ Verified/.test(label)).join(' · ');
+      const details = [...new Set([name, title, description, metricsLine].filter(Boolean)), `Addon: ${provider}`].join('\n');
       return { ...playback, name: labels.join(' · '), description: details };
     });
 }

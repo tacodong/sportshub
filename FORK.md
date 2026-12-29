@@ -24,6 +24,9 @@ quality in the background. Deployment-specific names, secrets, time zone and
 rollout policy belong to the operator. Test both keyed and unkeyed requests,
 catalog continuity and real playback before rollout.
 
+Compact TV labels favor channels and numbered feeds over technical details.
+Full details remain in the description, including for native retries.
+
 ## Saved stream lists
 
 Finding a game's streams takes about six seconds. `streams.mjs` keeps each

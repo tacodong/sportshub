@@ -8,5 +8,5 @@ export async function fallbackStreams(rows, source, env, context = {}) {
   const preloaded = new Map([[streamSourceKey(source), {streams:playableRows(rows).playable}]])
   const ranked = await fetchStreams([source],env,undefined,undefined,preloaded,{waitUntil:context.waitUntil})
   const streams = await filterPlayback(shortlist(ranked),env,fetch,context)
-  return streams.length ? formatStreams(streams) : browserLinks(rows.filter(s=>!externalMediaStream(s)))
+  return streams.length ? formatStreams(streams) : formatStreams(browserLinks(rows.filter(s=>!externalMediaStream(s))))
 }

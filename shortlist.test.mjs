@@ -30,24 +30,24 @@ function feed(line, quality = 'FHD', name = '1080p · Bitrate unknown · English
 test('Nuvio sees channel, provider and known details before its 70 character cutoff', () => {
   const s = feed('CDNLiveTV | 📺 Channel 5 FHD UK 🇬🇧 [UK • English]')
   const [result] = formatStreams([s])
-  assert.equal(label(result), '🌐 CDNLiveTV · Channel 5 UK 🇬🇧 · 1080p · English')
+  assert.equal(label(result), '🌐 CDNLiveTV · Channel 5 · UK 🇬🇧 · English · 1080p')
   const {title, ...rest} = result
   assert.deepEqual({...rest, name:s.name}, s)
 })
 test('retains bitrate, feed side and verification without inventing audio', () => {
   const s = feed('PPV.st | 📺 HD | Home', '1080p · 11.7 Mbps', '1080p · 11.7 Mbps reported · Language unverified · ⚡ Verified')
-  assert.equal(label(formatStreams([s])[0]), '🌐 PPV.st · Home · 1080p · 11.7 Mbps · Playlist OK')
+  assert.equal(label(formatStreams([s])[0]), '🌐 PPV.st · Channel not listed · Home · 1080p · 11.7 Mbps')
 })
 test('numbers indistinguishable backups and preserves HD when resolution is missing', () => {
   const s = feed('SportsBite', 'HD', 'Quality unknown · Bitrate unknown · Language unverified')
-  assert.deepEqual(formatStreams([s, {...s,url:'https://example.org/b'}]).map(label), ['🌐 SportsBite #1 · HD','🌐 SportsBite #2 · HD'])
+  assert.deepEqual(formatStreams([s, {...s,url:'https://example.org/b'}]).map(label), ['🌐 SportsBite · Channel not listed #1 · HD','🌐 SportsBite · Channel not listed #2 · HD'])
 })
 test('long channel names fit, unknown formats retain their source', () => {
   const s = feed('CDNLiveTV | 📺 ' + 'Long channel '.repeat(8))
   const other = { name:'Original', description:'Alternate provider' }
   const [result, untouched] = formatStreams([s,other])
   assert.ok(label(result).length <= 70)
-  assert.match(label(result), /^🌐 CDNLiveTV .* · 1080p · English$/)
+  assert.match(label(result), /^🌐 CDNLiveTV · Long channel/)
   assert.deepEqual(untouched,{...other,name:'🌐 Original'})
 })
 
@@ -62,7 +62,7 @@ test('multi-provider rows identify the source and keep quality within the client
     const [row] = formatStreams([entry])
     assert.ok(label(row).includes(provider))
     if (provider === 'Nebula Sports') assert.equal(row.name,'🌐 Nebula Sports · ESPN+')
-    assert.ok(label(row).includes('720p · English'))
+    assert.ok(label(row).includes('English · 720p'))
     assert.ok(!label(row).includes('unknown') && label(row).length <= 70)
     assert.equal(row.description, entry.description)
   }
@@ -77,9 +77,9 @@ test('verified rates, fps and sampled rates fit without clipping a flag', () => 
   const s = feed('DaddyLive | 📺 TSN3 🇨🇦 [CA • English]', 'HD', '1080p · 59.94 fps · 4.24 Mbps avg · English · ⚡ Verified')
   const t = label(formatStreams([s])[0])
   assert.ok(t.length <= 70)
-  assert.match(t, /TSN3 🇨🇦/)
+  assert.match(t, /TSN3 · CA 🇨🇦/)
   assert.match(t, /59.94 fps/)
-  assert.match(t, /4.24 Mbps avg/)
+  assert.match(t, /English · 1080p/)
   assert.doesNotMatch(t, /· ·/)
   const sampled = feed('SportsBite', 'HD', 'HD · 1.66 Mbps sample · Language unverified')
   assert.match(label(formatStreams([sampled])[0]), /~1.66 Mbps/)
@@ -100,7 +100,7 @@ test('direct, hosted and unknown web rows use the globe even when verified', () 
     assert.match(label(row), /Playlist OK/)
   }
   const globe = {...entry, description:'🌐\nSportsBite | Home\nAddon: Nuvio'}
-  assert.match(label(formatStreams([globe])[0]), /^🌐 SportsBite · Home/)
+  assert.match(label(formatStreams([globe])[0]), /^🌐 SportsBite · Channel not listed · Home/)
   const updated = {...entry, description:'Web ' + entry.description}
   assert.match(label(formatStreams([updated])[0]), /^🌐 SportsBite/)
 })
@@ -121,7 +121,7 @@ test('measured motion and detail lead, with language and fallback ordering prese
 
 test('NuvioSports first-line quality appears once and keeps channel text', () => {
   const s = feed('RoxieStreams | Home | 1080p 50 fps · ~8.2 Mbps', '1080p 50 fps · ~8.2 Mbps', '1080p · 50 fps · 8.2 Mbps sample · Language unverified')
-  assert.equal(label(formatStreams([s])[0]),'🌐 RoxieStreams · Home · 1080p · 50 fps · ~8.2 Mbps')
+  assert.equal(label(formatStreams([s])[0]),'🌐 RoxieStreams · Channel not listed · Home · 1080p · 50 fps')
 })
 
 test('the broadcaster survives playlist status and measured detail on narrow clients', () => {
@@ -130,6 +130,41 @@ test('the broadcaster survives playlist status and measured detail on narrow cli
     const text = label(formatStreams([row])[0])
     assert.ok(text.includes(channel), text)
     assert.ok(text.length <= 70)
-    assert.match(text, /1080p.*29.97 fps.*5.56 Mbps peak/)
+    assert.match(text, /1080p.*29.97 fps/)
   }
+})
+
+test('long technical labels leave room for the whole channel', () => {
+  const row = feed('CDNLiveTV | 📺 Sky Sports Main Event', 'HD', '1080p · 59.94 fps · 8.24 Mbps reported · English')
+  const [result] = formatStreams([row])
+  assert.match(label(result), /^🌐 CDNLiveTV · Sky Sports Main Event · English · 1080p/)
+  assert.ok(label(result).length <= 70)
+})
+
+test('native streams and browser links preserve details and use TV labels', () => {
+  const original = {name:'🌐', title:'DaddyLive | 📺 MSG USA 🇺🇸 [US • English]\n📺 Quality: HD',
+    headers:{Referer:'https://video.test'}, drmKey:'key', behaviorHints:{notWebReady:true}}
+  for (const playback of [{url:'https://video.test/game.mp4'}, {externalUrl:'https://video.test/watch'}]) {
+    const [row] = formatStreams([{...original,...playback}])
+    assert.match(label(row), /^🌐 DaddyLive · MSG USA · US 🇺🇸 · English · HD$/)
+    assert.ok(row.description.includes(original.title))
+    assert.deepEqual(row.headers,original.headers)
+    assert.deepEqual(row.behaviorHints,original.behaviorHints)
+    assert.equal(row.drmKey,original.drmKey)
+    assert.equal(row.url || row.externalUrl,playback.url || playback.externalUrl)
+  }
+})
+
+test('placeholders are not channels and a server number survives tight budgets', () => {
+  for (const placeholder of ['SERVER 1','Server 2','QUALITY','LOW QUALITY','Auto','Extract','Direct Stream','']) {
+    const [row] = formatStreams([feed('RoxieStreams | 📺 ' + placeholder)])
+    assert.match(label(row), /Channel not listed/)
+    if (/server/i.test(placeholder)) assert.match(label(row), /Server [12]/)
+  }
+  for (const channel of ['NBC SPORTS','ESPN+','TNT SPORTS','SUNS CAM.']) {
+    assert.ok(label(formatStreams([feed('DamiTV | 📺 ' + channel)])[0]).includes(channel))
+  }
+  const text = label(formatStreams([feed('Very Long Sports Service With Extra Words | SERVER 42')])[0])
+  assert.match(text,/Server 42/)
+  assert.ok(text.length <= 70)
 })

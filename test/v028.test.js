@@ -380,7 +380,7 @@ test('ranks verified playlists first, then language, resolution and bitrate', as
     '2160p · 10 Mbps reported · Language unverified',
     '1080p · 9 Mbps reported · Language unverified'
   ]);
-  assert.equal(streams[0].description, 'Live\nAddon: Nuvio');
+  assert.equal(streams[0].description, 'Live\n5.2 Mbps avg · ⚡ Verified\nAddon: Nuvio');
 });
 
 test('checks later playlists for resolution and retains unconfirmed extensionless streams', async t => {

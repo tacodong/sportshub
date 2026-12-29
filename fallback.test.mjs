@@ -10,5 +10,5 @@ test('a second native answer returns eligible playback ahead of browser links', 
   assert.equal(row.url,playback.url)
   assert.equal(row.drm,playback.drm)
   assert.deepEqual(row.behaviorHints,playback.behaviorHints)
-  assert.deepEqual(await fallbackStreams([browser,rows.at(-1)],{provider:'NUVIO',id:'known'},{SPORTHUB_MIN_STREAM_RESOLUTION:'720'}),[browser])
+  assert.deepEqual(await fallbackStreams([browser,rows.at(-1)],{provider:'NUVIO',id:'known'},{SPORTHUB_MIN_STREAM_RESOLUTION:'720'}),[{...browser,name:'🌐 Stream'}])
 })
