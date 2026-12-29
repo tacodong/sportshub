@@ -89,10 +89,13 @@ export async function filterPlayback(streams, env, fetcher=fetch, context={}) {
   async function worker() {
     while (queue.length && !signal.aborted) {
       const url = queue.shift()
-      results.set(url,await probe(url,fetcher,context,signal).catch(()=>'unknown'))
+      const result = await probe(url,fetcher,context,signal).catch(()=>'unknown')
+      results.set(url,result)
+      if (result === 'dead') streams.forEach((stream,i)=>{if (requests[i] === url) context.health?.dead(stream)})
     }
   }
-  const complete = Promise.all(Array.from({length:Math.min(4,queue.length)},worker))
+  const done = context.health?.begin()
+  const complete = Promise.all(Array.from({length:Math.min(4,queue.length)},worker)).finally(()=>done?.())
   context.waitUntil?.(complete)
   let timer
   await Promise.race([complete,new Promise(resolve=>{timer=setTimeout(resolve,context.budget ?? 900)})])

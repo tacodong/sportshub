@@ -19,16 +19,25 @@ Keep SPORTHUB_EARLY_RETURN off to retain late alternatives even when quick
 catalog checks are enabled.
 
 The Worker augments live listings with unmatched native fixtures, preserves
-replay and network routes, ranks distinct playback requests and enriches
-quality in the background. Deployment-specific names, secrets, time zone and
+replay and network routes, bounds the live supplement wait to 1.5 seconds
+with a last-good snapshot, ranks distinct playback requests and enriches
+quality in the background. Rendered artwork is shared only after the install
+key is checked; the rendered cache does not store the key. Explicit season
+and episode labels are excluded from the supplement, and conclusive empty
+lookups briefly hide the matching live card. Deployment-specific names, secrets, time zone and
 rollout policy belong to the operator. Test both keyed and unkeyed requests,
 catalog continuity and real playback before rollout.
+
+Compact TV labels favor channels and numbered feeds over technical details.
+Full details remain in the description, including for native retries.
 
 ## Saved stream lists
 
 Finding a game's streams takes about six seconds. `streams.mjs` keeps each
 non-empty stream list in the edge cache for five minutes. For 30 seconds it is
-served as it is. After that it is served at once while a new lookup replaces
+served as it is, or for ten seconds if the lookup is incomplete. Late
+conclusive playlist failures are removed from the saved generation;
+inconclusive checks leave the stream as a backup. After the fresh window it is served at once while a new lookup replaces
 it. Empty or failed lookups are never kept and never replace a good list. The
 key is a hash of the whole request path, including the install key, so installs
 share nothing. A replaced install key can still open its saved lists until they
@@ -37,4 +46,7 @@ expire.
 Unlike the quality cache, this one holds playback links. Links sampled on
 December 28, 2026 stayed the same between lookups, and any time stamps in them
 were hours ahead. Clients whose link stopped working send `Cache-Control:
-no-cache` for a new lookup. Remove this when upstream saves its own answers.
+no-cache` for a separate new lookup. Concurrent normal requests for the
+same path in one isolate share the serialized answer, not the I/O. Catalog
+prewarming still checks only known sources for quality; it does not populate
+the stream-list cache or add another full lookup. Remove this when upstream saves its own answers.

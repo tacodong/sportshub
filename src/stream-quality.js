@@ -1,4 +1,4 @@
-import { playbackKey } from '../shortlist.mjs';
+import { playbackKey, mergeDisplay } from '../shortlist.mjs';
 const PLAYLIST_HOSTS = new Set([
   'cdnlivetv.tv',
   'nuviosports.xyz', 'stream.nuviosports.xyz',
@@ -101,6 +101,7 @@ async function checkPlaylist(url, headers, timeout) {
 }
 
 function playlistRequest(stream, playlistHost) {
+  if (stream.drm || stream.drmKey || stream.headers || stream.behaviorHints?.headers) return;
   const url = playlistUrl(stream.url, playlistHost);
   if (!url) return;
   const headers = Object.entries({
@@ -167,7 +168,7 @@ function firstPerProvider(entries) {
   return [...first, ...remaining];
 }
 
-export async function rankStreams(candidates, { playlistHost, qualityCache, preferEnglish = true, quick = false, qualityFirst = false, minimumHeight = 0, keepUnknown = true, maximumPerAddon = Infinity, deduplicate = false, metrics, waitUntil } = {}) {
+export async function rankStreams(candidates, { playlistHost, qualityCache, streamHealth, preferEnglish = true, quick = false, qualityFirst = false, minimumHeight = 0, keepUnknown = true, maximumPerAddon = Infinity, deduplicate = false, metrics, waitUntil } = {}) {
   const entries = candidates.map(candidate => ({
     ...candidate,
     languageRank: Number(candidate.language === 'english' || candidate.language === 'other')
@@ -178,7 +179,9 @@ export async function rankStreams(candidates, { playlistHost, qualityCache, pref
   const byQuality = [...entries].sort(compareQuality);
   const orderedRequests = firstPerProvider(byQuality.filter(entry => entry.request));
   const checks = qualityCache
-    ? await qualityCache(orderedRequests.map(e => e.request)).catch(() => new Map())
+    ? await qualityCache(orderedRequests.map(e => e.request),key => {
+      for (const entry of orderedRequests) if (entry.request.key === key) streamHealth?.dead(entry.stream);
+    }).catch(() => new Map())
     : new Map();
   const queue = new Map();
   for (const { request } of qualityCache ? [] : orderedRequests) {
@@ -258,31 +261,35 @@ export async function rankStreams(candidates, { playlistHost, qualityCache, pref
     ordered.push(...firstPerProvider(ranked.slice(start, end)));
     start = end;
   }
-  return (qualityFirst ? ordered : firstPerProvider(ranked))
-    .filter(entry => {
-      const { provider } = entry;
-      if (deduplicate) {
-        const key = entry.stream.url ? JSON.stringify([streamIdentity(entry), playbackKey(entry.stream)]) : entry;
-        if (seen.has(key)) {
-          if (metrics) metrics.duplicates++;
-          return false;
-        }
-        seen.add(key);
-      }
-      const count = counts.get(provider) ?? 0;
-      if (count >= maximumPerAddon) return false;
-      counts.set(provider, count + 1);
-      return true;
-    })
-    .map(({ stream, provider, language, languageLabel, quality, state, codes }) => {
-      if (metrics && quality.height >= 720 && codes?.includes('en')) metrics.englishHD++;
-      const { name, title, description, ...playback } = stream;
-      const resolutionLabel = quality.height ? `${quality.adaptive ? 'Up to ' : ''}${quality.height}p` : 'Quality unknown';
-      const bitrateLabel = quality.bitrate ? `${Number((quality.bitrate / 1e6).toFixed(2))} Mbps ${quality.bitrateType}` : 'Bitrate unknown';
-      const details = [...new Set([name, title, description].filter(Boolean)), `Addon: ${provider}`].join('\n');
-      const labels = [resolutionLabel,
-        ...(quality.fps ? [quality.fps + ' fps'] : []), bitrateLabel, languageLabel || (language === 'english' ? 'English' : 'Language unverified')];
-      if (state === 'verified') labels.push('⚡ Verified');
-      return { ...playback, name: labels.join(' · '), description: details };
-    });
+  const output = [], positions = new Map();
+  for (const entry of (qualityFirst ? ordered : firstPerProvider(ranked))) {
+    const { provider } = entry;
+    const key = entry.stream.url ? JSON.stringify([streamIdentity(entry), playbackKey(entry.stream)]) : entry;
+    if (deduplicate && seen.has(key)) {
+      if (metrics) metrics.duplicates++;
+      const i = positions.get(key);
+      if (i !== undefined) output[i] = mergeDisplay(output[i], describe(entry));
+      continue;
+    }
+    seen.add(key);
+    const count = counts.get(provider) ?? 0;
+    if (count >= maximumPerAddon) continue;
+    counts.set(provider, count + 1);
+    positions.set(key, output.length);
+    output.push(describe(entry));
+    if (metrics && entry.quality.height >= 720 && entry.codes?.includes('en')) metrics.englishHD++;
+  }
+  return output;
+
+  function describe({ stream, provider, language, languageLabel, quality, state }) {
+    const { name, title, description, ...playback } = stream;
+    const resolutionLabel = quality.height ? `${quality.adaptive ? 'Up to ' : ''}${quality.height}p` : 'Quality unknown';
+    const bitrateLabel = quality.bitrate ? `${Number((quality.bitrate / 1e6).toFixed(2))} Mbps ${quality.bitrateType}` : 'Bitrate unknown';
+    const labels = [resolutionLabel,
+      ...(quality.fps ? [quality.fps + ' fps'] : []), bitrateLabel, languageLabel || (language === 'english' ? 'English' : 'Language unverified')];
+    if (state === 'verified') labels.push('⚡ Verified');
+    const metricsLine = labels.filter(label => /fps|Mbps|⚡ Verified/.test(label)).join(' · ');
+    const details = [...new Set([name, title, description, metricsLine].filter(Boolean)), `Addon: ${provider}`].join('\n');
+    return { ...playback, name: labels.join(' · '), description: details };
+  }
 }

@@ -16,7 +16,11 @@ export async function readSports(env, path, fetcher = fetch) {
   const data = await response.json()
   // AIOStreams reports a failed lookup as a stream row linking to its site.
   // Shown, it looks like a choice; saved, it hides streams that came back.
-  if (Array.isArray(data.streams)) data.streams = data.streams.filter(s=>!/^\s*\[❌\]/u.test(s?.name))
+  if (Array.isArray(data.streams)) data.streams = data.streams.filter(s=>{
+    if (!/^\s*\[❌\]/u.test(s?.name)) return true
+    env.onNativeStreamError?.()
+    return false
+  })
   if (env.directManifest && Array.isArray(data.streams)) data.streams = nativeStreams(data.streams)
   return data
 }
@@ -85,6 +89,24 @@ export async function sportsPage(env, route, fetcher) {
   return readSports(env,'catalog/tv/'+row.id+(extra?'/'+extra:'')+'.json',fetcher)
 }
 
+const liveSnapshots = new Map()
+export async function liveSupplement(env, route, ctx, load = sportsPage, budget = 1500) {
+  const key = JSON.stringify([env.SPORTS_MANIFEST_URL,route.id,route.extra.toString()])
+  const task = load(env,route).then(page=>{
+    if (!Array.isArray(page?.metas)) return null
+    liveSnapshots.delete(key)
+    if (liveSnapshots.size >= 16) liveSnapshots.delete(liveSnapshots.keys().next().value)
+    liveSnapshots.set(key,{page,until:Date.now()+300000})
+    return page
+  }).catch(()=>null)
+  ctx.waitUntil(task)
+  let timer
+  const result = await Promise.race([task,new Promise(resolve=>{timer=setTimeout(resolve,budget)})])
+  clearTimeout(timer)
+  const saved = liveSnapshots.get(key)
+  return result || (saved?.until > Date.now() ? saved.page : null)
+}
+
 export function completeLive(cards, items, parseId, makeCard) {
   const known = new Set()
   for (const card of cards) {
@@ -96,6 +118,7 @@ export function completeLive(cards, items, parseId, makeCard) {
   for (const item of items) {
     if (!native.test(item?.id) || known.has(item.id) || item.id.includes('_ch_') ||
         (Array.isArray(item.genres) && item.genres.some(g=>/^networks$/i.test(g))) || typeof item.name !== 'string' ||
+        /\bS(?:eason\s*)?\d{1,3}[\s,·•-]*E(?:p(?:isode)?\.?\s*)?\d{1,4}\b/i.test(item.name) ||
         !(/^(?:🔴\s*)?live\s*:/i.test(item.name) || /\blive\b/i.test(item.releaseInfo)) || item.externalUrl) continue
     known.add(item.id)
     output.push(makeCard(item))

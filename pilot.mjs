@@ -1,19 +1,20 @@
 import { directEnv } from './direct.mjs'
 import { filterPlayback } from './playback.mjs'
-import { pilotPath, markUnavailable, visibleCards } from './discovery.mjs'
-import { browserLinks, catalogs, extendManifest, sportsRoute, sportsPage, completeLive } from './coverage.mjs'
+import { pilotPath, conclusivelyUnavailable, markUnavailable, visibleCards } from './discovery.mjs'
+import { catalogs, extendManifest, sportsRoute, sportsPage, completeLive, liveSupplement } from './coverage.mjs'
 import { parseId, metaOf, eventFrom } from './src/index.js'
 import addon from './src/worker.js'
 import { qualityContext, prewarm } from './prewarm.mjs'
 import { shortlist, formatStreams } from './shortlist.mjs'
 import { cachedStreams } from './streams.mjs'
+import { fallbackStreams } from './fallback.mjs'
 
 export default {
-  fetch: (request, env, ctx) => cachedStreams(request, ctx, () => pilot.fetch(request, env, ctx))
+  fetch: (request, env, ctx) => cachedStreams(request, ctx, health => pilot.fetch(request, env, ctx, health))
 }
 
 const pilot = {
-  async fetch(request, env, ctx) {
+  async fetch(request, env, ctx, health) {
     const url = new URL(request.url)
     env = directEnv(env,url.pathname)
     const prefix = '/' + env.INSTALL_KEY
@@ -27,6 +28,8 @@ const pilot = {
       // Preserve native replay episodes, media headers, browser links and network paging.
       try {
         const page = await sportsPage(env,route)
+        // Replays are listed as series and name parts, not channels.
+        if (Array.isArray(page?.streams) && !route.path?.startsWith('stream/series/')) page.streams = formatStreams(page.streams)
         return page ? Response.json(page,{headers}) : new Response(null,{status:404})
       } catch { return new Response(null,{status:502,headers}) }
     }
@@ -36,11 +39,17 @@ const pilot = {
     url.pathname = path
     url.search = ''
     const supplement = route && !Number(route.extra.get('skip'))
-      ? sportsPage(env,route).catch(()=>null) : null
-    env = qualityContext(url, env, ctx)
-    const response = await addon.fetch(new Request(url, {method:request.method}), env, ctx,
-      {publicBase:url.origin + prefix})
-    if (url.pathname.startsWith('/artwork/')) return response
+      ? liveSupplement(env,route,ctx) : null
+    let streamStatus
+    if (path.startsWith('/stream/')) env = {...env,onStreamResult:(count,upstream,reason)=>{
+      streamStatus = {upstream,reason}
+      if (upstream) health?.incomplete()
+    }}
+    env = qualityContext(url, env, ctx, health)
+    const internal = new Request(url, {method:request.method})
+    // Artwork contains no install URLs; use the shared rendered-PNG cache only after the key check above.
+    if (path.startsWith('/artwork/')) return addon.fetch(internal,env,ctx)
+    const response = await addon.fetch(internal,env,ctx,{publicBase:url.origin + prefix})
     const extra = await supplement
     if (!response.ok && !extra?.metas) return response
     const data = response.ok ? await response.json() : {metas:[]}
@@ -53,9 +62,8 @@ const pilot = {
       } else data.name = 'SportsHub Pilot'
       data.catalogs[0].name = 'SportsHub · Live Now · Ranked'
     }
-    const context = {origin:url.origin, cache:globalThis.caches?.default, waitUntil:ctx.waitUntil.bind(ctx)}
+    const context = {health, origin:url.origin, scope:prefix, cache:globalThis.caches?.default, waitUntil:ctx.waitUntil.bind(ctx)}
     if (data.metas && path.startsWith('/catalog/tv/live_now')) {
-      data.metas = await visibleCards(data.metas, context)
       if (Array.isArray(extra?.metas)) {
         data.metas = completeLive(data.metas, extra.metas, parseId, item => {
           let event
@@ -64,21 +72,25 @@ const pilot = {
           return metaOf({...event,sourceIds:[{provider:'NUVIO',id:item.id,viaAio:true}]},url.origin+prefix,'png')
         })
       }
+      data.metas = await visibleCards(data.metas, context)
     }
     prewarm(data, url, env, ctx)
     if (data.streams) {
       const ranked = shortlist(data.streams)
       data.streams = formatStreams(await filterPlayback(ranked, env, fetch, context))
+      let fallbackFailed = false
       if (!data.streams.length) {
         const id = path.match(/^\/stream\/(?:tv|series)\/(sh_[\w-]+)\.json$/)?.[1]
         const source = id && parseId(id)?.sources?.find(s => s.provider === 'NUVIO')
         const fallback = source && sportsRoute('/stream/tv/'+encodeURIComponent(source.id)+'.json')
         if (fallback) {
-          const page = await sportsPage(env,fallback).catch(()=>null)
-          data.streams = browserLinks(page?.streams)
+          const page = await sportsPage({...env,onNativeStreamError:()=>{fallbackFailed=true}},fallback).catch(()=>null)
+          if (!Array.isArray(page?.streams)) fallbackFailed = true
+          if (fallbackFailed) health?.incomplete()
+          data.streams = await fallbackStreams(page?.streams, source, env, context)
         }
       }
-      if (ranked.length && !data.streams.length) {
+      if (!data.streams.length && conclusivelyUnavailable(streamStatus,ranked.length,fallbackFailed)) {
         ctx.waitUntil(markUnavailable(path, context).catch(() => {}))
       }
     }

@@ -1,5 +1,5 @@
 import { nativeStreams } from '../direct.mjs';
-import { arr, isPromo } from './event-matching.js';
+import { isPromo } from './event-matching.js';
 import { PROVIDER_LABELS, AIO_PROVIDERS, fetchJson, appendPath } from './providers.js';
 import { rankStreams, eligibleHeight, advertisedQuality, streamIdentity } from './stream-quality.js';
 import { classifyLanguage, streamLanguageAllowed } from './stream-language.js';
@@ -25,6 +25,11 @@ function externalMediaStream(stream) {
     return null;
   }
 }
+function playableRows(raw) {
+  const externalMedia = raw.map(externalMediaStream).filter(stream => isUsableStream(stream, 'any'));
+  const playable = [...raw.filter(stream => isUsableStream(stream, 'any')), ...externalMedia];
+  return { playable, externalMedia };
+}
 const providerHealth = new Map();
 async function sourceStreams(src, env, timeout, diagnostic) {
   const started = performance.now();
@@ -38,10 +43,12 @@ async function sourceStreams(src, env, timeout, diagnostic) {
     const deadline = env.SPORTHUB_PROFILE === "multi" && src.provider === "PP" && timeout === 12000 ? 16000 : timeout;
     const data = await fetchJson(streamUrl(base, provider.type, src.id), deadline, undefined, env.FETCH_AIOSTREAMS);
     if (!env.SPORTHUB_HOSTED && timeout >= 12000) providerHealth.delete(src.provider);
+    if (!Array.isArray(data?.streams)) throw new Error('Invalid stream response');
+    if (diagnostic && data.streams.some(row => /^\s*\[❌\]/u.test(row?.name))) diagnostic.error = 'provider error row';
+    const rows = data.streams.filter(row => !/^\s*\[❌\]/u.test(row?.name));
     const raw = env.directSource && src.provider === 'NUVIO'
-      ? nativeStreams(arr(data.streams)) : arr(data.streams);
-    const externalMedia = raw.map(externalMediaStream).filter(stream => isUsableStream(stream, 'any'));
-    const playable = [...raw.filter(stream => isUsableStream(stream, 'any')), ...externalMedia];
+      ? nativeStreams(rows) : rows;
+    const { playable, externalMedia } = playableRows(raw);
     if (diagnostic) {
       const usable = playable.filter(stream => streamLanguageAllowed(classifyLanguage(stream), env.SPORTHUB_STREAM_LANGUAGES));
       const notices = raw.filter(stream => stream?.externalUrl).map(stream =>
@@ -131,7 +138,7 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
     const candidates = sourceIds.flatMap((_, i) => completed.get(i) || []);
     const preferred = candidates.filter(candidate => streamLanguageAllowed(candidate, preference));
     metrics.languageExcluded = candidates.length - preferred.length;
-    return rankStreams(preferred, { playlistHost: env.PLAYLIST_HOST, qualityCache: env.qualityCache,
+    return rankStreams(preferred, { playlistHost: env.PLAYLIST_HOST, qualityCache: env.qualityCache, streamHealth: env.streamHealth,
       preferEnglish, qualityFirst: true, metrics, waitUntil: env.SPORTHUB_HOSTED ? undefined : waitUntil, deduplicate: true, quick: env.SPORTHUB_FAST_RESPONSES === 'true',
       minimumHeight: parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || 0,
       keepUnknown: !parseInt(env.SPORTHUB_MIN_STREAM_RESOLUTION, 10) || env.SPORTHUB_MIN_STREAM_RESOLUTION.endsWith(",unknown"),
@@ -146,4 +153,4 @@ async function fetchStreams(sourceIds, env, diagnostics, timeout = 12000, preloa
   return completed.size === returned ? ranked : rank();
 }
 
-export { fetchStreams, sourceStreams, isEnglishStream, isUsableStream, streamSourceKey };
+export { fetchStreams, sourceStreams, isEnglishStream, isUsableStream, streamSourceKey, playableRows, externalMediaStream };
